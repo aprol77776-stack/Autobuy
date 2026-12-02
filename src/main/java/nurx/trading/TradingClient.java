@@ -1,60 +1,27 @@
-package nurx.trading;
-
-import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.potion.Potions;
-import net.minecraft.scoreboard.*;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import org.lwjgl.glfw.GLFW;
-import java.util.*;
-
-public final class TradingClient implements ClientModInitializer {
-    static Config cfg;
-    static TradingClient INSTANCE;
-    private KeyBinding gui, analyze, sell, stop;
-    private enum State { IDLE, OPEN, SCAN, BUY_WAIT, SELECT, SELL_WAIT, RELIST_OPEN, RELIST_WAIT, PAY_WAIT, PAY_CONFIRM, PRICE_WAIT }
-    private State state=State.IDLE;
-    private boolean running=false, bought=false, listed=false, full=false, payPrompt=false, paySuccess=false;
-    private long due, expires, lastPrice=-1, priceExpiry, payBefore;
-    private ItemStack quote=ItemStack.EMPTY;
-    private int[] before;
-    private int purchasedSlot=-1;
-    private boolean relistTried=false, confirmSent=false, ownOpened=false, stopHeld=false;
-    private MinecraftClient mc;
-    private record Lot(int slot, ItemStack stack,long price){}
-    @Override public void onInitializeClient(){
-        INSTANCE=this;cfg=Config.load();mc=MinecraftClient.getInstance();
-        var cat=KeyBinding.Category.create(Identifier.of("nurx_trading","main"));
-        gui=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.nurx_trading.gui",GLFW.GLFW_KEY_RIGHT_CONTROL,cat));
-        analyze=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.nurx_trading.analyze",GLFW.GLFW_KEY_G,cat));
-        sell=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.nurx_trading.sell",GLFW.GLFW_KEY_H,cat));
-        stop=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.nurx_trading.stop",GLFW.GLFW_KEY_F8,cat));
-        ClientTickEvents.END_CLIENT_TICK.register(this::tick);
-        ClientReceiveMessageEvents.GAME.register((message,overlay)->onMessage(message.getString()));
+        }
+        return found;
     }
-    boolean active(){return running;}
-    String status(){return state.name();}
-    void say(String s){if(mc.player!=null)mc.player.sendMessage(Text.literal("§d[NurX] §f"+s),false);}
-    void halt(String why){running=false;state=State.IDLE;before=null;purchasedSlot=-1; if(!why.isEmpty())say(why);}
-    void toggle(){if(running){halt("Автобай остановлен.");return;}if(mc.player==null)return;if(cfg.sell<=cfg.buy){say("Цена продажи должна быть выше цены покупки.");return;}running=true;relistTried=false;set(State.OPEN,300,5000);say("Автобай включён. F8 — остановка.");}
-    private void set(State s,long delay,long timeout){state=s;long n=System.currentTimeMillis();due=n+delay;expires=n+timeout;}
-    private void command(String s){if(mc.getNetworkHandler()!=null)mc.getNetworkHandler().sendChatCommand(s);}
-    private void closeContainer(){if(mc.currentScreen instanceof GenericContainerScreen && mc.player!=null)mc.player.closeHandledScreen();}
-    private GenericContainerScreen container(){return mc.currentScreen instanceof GenericContainerScreen g?g:null;}
-    private List<String> lines(ItemStack s){return Screen.getTooltipFromItem(mc,s).stream().map(Text::getString).toList();}
-    private boolean invis(ItemStack s){if(!s.isOf(Items.POTION)||s.getCount()!=1)return false;var p=s.get(DataComponentTypes.POTION_CONTENTS);return p!=null&&(p.matches(Potions.INVISIBILITY)||p.matches(Potions.LONG_INVISIBILITY));}
+    private long lastScanReport;
+    private void scanReport(GenericContainerScreen g,long b){
+        long now=System.currentTimeMillis();
+        if(now-lastScanReport<5000)return;
+        lastScanReport=now;
+        int singles=0, matched=0, priced=0, cheap=0, affordable=0;
+        long min=Long.MAX_VALUE;
+        int n=Math.min(45,g.getScreenHandler().getRows()*9-9);
+        for(int i=0;i<n;i++){
+            ItemStack s=g.getScreenHandler().getSlot(i).getStack();
+            if(!s.isOf(Items.POTION)||s.getCount()!=1)continue;
+            singles++;
+            if(!invis(s))continue;
+            matched++;
+            long p=Prices.price(lines(s));
+            if(p<=0)continue;
+            priced++;min=Math.min(min,p);
+            if(p<=cfg.buy){cheap++;if(p<=b)affordable++;}
+        }
+        say("SCAN: одиночных="+singles+", невидимость="+matched+", с ценой="+priced+", до лимита="+cheap+", доступно="+affordable+", минимум="+(min==Long.MAX_VALUE?"нет":min)+", лимит="+cfg.buy+", баланс="+b);
+    }
     private boolean same(ItemStack a,ItemStack b){
         if(a.isEmpty()||b.isEmpty()||!a.isOf(b.getItem())||a.getCount()!=b.getCount())return false;
         // Strip auction metadata ONLY from the lore comparison; retain enchantments, potion, damage and other components.
@@ -104,7 +71,7 @@ public final class TradingClient implements ClientModInitializer {
                 long b=balance();if(b<0||!emptyInventorySlot()){halt("Баланс или инвентарь недоступен.");return;}
                 Optional<Lot> best=lots(g).stream().filter(l->invis(l.stack)&&l.price<=cfg.buy&&l.price<=b).min(Comparator.comparingLong(Lot::price));
                 if(best.isPresent()){before=snapshot();bought=false;confirmSent=false;click(g,best.get().slot,SlotActionType.PICKUP);set(State.BUY_WAIT,300,7000);}
-                else {int refresh=button(g,"обновить","обновление","refresh");if(refresh<0){halt("Кнопка обновления не распознана.");return;}click(g,refresh,SlotActionType.PICKUP);set(State.SCAN,cfg.delay,12000);}
+                else {scanReport(g,b);int refresh=button(g,"обновить","обновление","refresh");if(refresh<0){halt("Кнопка обновления не распознана.");return;}click(g,refresh,SlotActionType.PICKUP);set(State.SCAN,cfg.delay,12000);}
             }
             case BUY_WAIT -> {
                 if(g!=null&&Prices.clean(g.getTitle().getString()).contains("подтвержден")){
