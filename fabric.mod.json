@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"nurx_trading","version":"1.0.0","name":"NurX Trading","description":"Auction analysis and configurable in-game trading tools","environment":"client","entrypoints":{"client":["nurx.trading.TradingClient"]},"depends":{"fabricloader":">=0.18.4","minecraft":"1.21.11","java":">=21","fabric-api":"*"}}
