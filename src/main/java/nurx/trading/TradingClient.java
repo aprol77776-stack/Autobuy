@@ -146,10 +146,40 @@ public final class TradingClient implements ClientModInitializer {
             ? g : null;
     }
 
-    private List<String> lines(ItemStack s){
-        return Screen.getTooltipFromItem(mc,s)
-            .stream().map(Text::getString).toList();
+    
+private long lastTooltipDebug = 0;
+
+private List<String> lines(ItemStack s){
+    List<String> result = new ArrayList<>();
+
+    var lore = s.get(DataComponentTypes.LORE);
+
+    if(lore != null){
+        for(Text line : lore.lines()){
+            result.add(line.getString());
+        }
     }
+
+    for(Text line : Screen.getTooltipFromItem(mc,s)){
+        String value = line.getString();
+        if(!result.contains(value)){
+            result.add(value);
+        }
+    }
+
+    long now = System.currentTimeMillis();
+
+    if(s.isOf(Items.POTION)
+        && Prices.price(result) <= 0
+        && now - lastTooltipDebug >= 5000){
+
+        lastTooltipDebug = now;
+        say("DEBUG PRICE: " + result);
+    }
+
+    return result;
+}
+
 
     private boolean invis(ItemStack s){
         if(!s.isOf(Items.POTION)||s.getCount()!=1)return false;
