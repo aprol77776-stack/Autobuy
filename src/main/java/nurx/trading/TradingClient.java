@@ -167,7 +167,7 @@ public final class TradingClient implements ClientModInitializer {
                     before=snapshot();bought=false;confirmSent=false;pendingPrice=p;pendingBalance=b;
                     say("BUY: слот="+lot.slot+", цена="+p+", ожидаю подтверждение.");
                     set(State.BUY_WAIT,300,7000);
-                    click(g,lot.slot,SlotActionType.PICKUP);
+                 click(g,lot.slot,SlotActionType.QUICK_MOVE);
                     return;
                 }
                 scanReport(g,b);
@@ -192,26 +192,7 @@ public final class TradingClient implements ClientModInitializer {
                     closeContainer();before=null;pendingPrice=-1;
                     set(State.OPEN,500,6000);return;
                 }
-                if(g==null||confirmSent)return;
-                int end=g.getScreenHandler().getRows()*9;
-                int confirm=-1,cancel=-1,potions=0;
-                long checkPrice=-1;
-                for(int i=0;i<end;i++){
-                    ItemStack s=g.getScreenHandler().getSlot(i).getStack();
-                    String name=Prices.clean(s.getName().getString());
-                    if(name.equals("купить")||name.equals("подтвердить покупку"))confirm=i;
-                    if(name.equals("отмена")||name.equals("отменить"))cancel=i;
-                    if(invis(s)){potions++;checkPrice=Prices.price(lines(s));}
-                }
-                boolean isConfirm=Prices.clean(g.getTitle().getString()).contains("подтвержден")
-                    || (end==27&&confirm>=0&&cancel>=0);
-                if(!isConfirm)return;
-                if(confirm<0||potions!=1||checkPrice!=pendingPrice||checkPrice>cfg.buy||bal<checkPrice){
-                    say("CONFIRM: кнопка="+confirm+", зелий="+potions+", цена="+checkPrice+", ожидалась="+pendingPrice);
-                    halt("Не удалось безопасно подтвердить покупку.");return;
-                }
-                say("CONFIRM: цена проверена, покупка.");
-                confirmSent=true;click(g,confirm,SlotActionType.PICKUP);due=now+500;
+               
             }
             case SELECT, SELL_WAIT, RELIST_OPEN, RELIST_WAIT, PAY_WAIT, PAY_CONFIRM -> halt("AutoBuy-only: эта функция отключена.");
             case PRICE_WAIT -> {
