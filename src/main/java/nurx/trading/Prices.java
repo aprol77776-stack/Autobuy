@@ -3,7 +3,15 @@ import java.util.*;
 import java.util.regex.*;
 import java.math.BigDecimal;
 final class Prices {
-    static String clean(String s) { return s.replaceAll("(?i)§[0-9A-FK-OR]", "").replace('\u00a0',' ').replace('\u202f',' ').trim().toLowerCase(Locale.ROOT); }
+  static String clean(String s) {
+    return java.text.Normalizer
+        .normalize(s, java.text.Normalizer.Form.NFKC)
+        .replaceAll("(?i)§[0-9A-FK-OR]", "")
+        .replaceAll("[\\p{Cf}\\p{Co}]", "")
+        .replaceAll("[\\p{Z}\\s]+", " ")
+        .trim()
+        .toLowerCase(Locale.ROOT);
+}
     static final Pattern PRICE = Pattern.compile("(?:цена|price)\\s*[:：]\\s*\\$?\\s*([0-9][0-9, .]*)(?![0-9])");
     static final Pattern BALANCE = Pattern.compile("(?:монет|баланс|balance)\\s*[:：]\\s*\\$?\\s*([0-9][0-9, .]*)");
     static long number(String s) { try { return Long.parseLong(s.replaceAll("[, .]", "")); } catch(Exception e) { return -1; } }
